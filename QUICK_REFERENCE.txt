@@ -1,0 +1,137 @@
+================================================================================
+  MOD MENU - AIM ASSIST FEATURE QUICK REFERENCE
+================================================================================
+  Project: ModMenuProject (internal dev use only)
+  Files added/updated:
+    include/aim_assist.hpp      - AimAssist class + Option struct
+    src/aim_assist.cpp          - Implementation (no .hpp include needed)
+    templates/hooks_dx9.cpp     - D3D9 hook with aim assist crosshair
+    templates/hooks_opengl.cpp  - OpenGL hook with aim assist crosshair
+  Build (D3D9): g++ -std=c++17 -O2 -shared -o GameHook.dll hooks_dx9.cpp
+                -lkernel32 -ld3d9 -lopengl32   (link MinHook.lib as needed)
+  Build (OpenGL): g++ -std=c++17 -O2 -shared -o GameHookOpenGL.dll
+                  hooks_opengl.cpp -lkernel32 -lopengl32
+================================================================================
+
+  FEATURES INCLUDED
+================================================================================
+  1. Sensitivity slider (0.0 - 1.0)
+     - 0.0 = pure manual (no assist), 1.0 = instant snap.
+     - Linear mapping with exponential smoothing.
+
+  2. Frame-rate independent smoothing
+     - Uses std::chrono::steady_clock (or GetTickCount64 on OpenGL).
+     - dtClamped = clamp(deltaTime, 0, 0.1).
+     - No judder on mixed refresh rates (30/60/144Hz).
+
+  3. Aim Key mode (useAimKey + keyHoldMs)
+     - Only assist while holding an aim key (e.g. right mouse).
+     - keyHoldMs = delay (ms) before assist activates after key press.
+       (0 = immediate, disables the hold delay).
+
+  4. FOV check (minFov / maxFov)
+     - Target must be within horizontal FOV range (degrees from center).
+     - 0 = no FOV check.
+     - Prevents pulling toward off-screen/far-away targets.
+
+  5. Lock Angle (lockAngle)
+     - If true, crosshair hard-snaps to target (no smoothing = aimbot mode).
+
+  6. Crosshair Offset (offsetX / offsetY)
+     - Screen-space offset (pixels) applied to crosshair position.
+     - Useful for certain game HUD layouts.
+
+  7. Cancel on Fire (cancelOnFire)
+     - Disables aim assist while the fire key is held.
+     - Prevents retaliation and makes gunplay feel more realistic.
+
+  8. Sensitivity Curve (sensitivityCurve)
+     - Exponential curve shaping.
+     - >1.0 = fast early movement, <1.0 = slow early, 1.0 = linear-ish.
+
+  9. Multi-target support
+     - AddTarget() called each frame for each enemy.
+     - AimAssist selects the best target automatically.
+     - IsActive() and GetCrosshairPos() reflect the active target.
+
+  10. Crosshair clamping to surface bounds
+      - ClampToScreen(w, h) called once per frame with surface dimensions.
+      - Prevents crosshair from drawing off-screen.
+
+================================================================================
+
+  AIMASSIST CONFIG (AimAssistConfig)
+================================================================================
+    enabled        bool  - global on/off
+    useAimKey      bool  - only assist while holding aim key
+    keyHoldMs      int   - delay (ms) before assist (0 = disabled)
+    sensitivity    float - 0.0 = manual, 1.0 = instant snap
+    sensitivityCurve float - exponential curve shaping
+    minFov         float - min horizontal FOV (degrees), 0 = no check
+    maxFov         float - max horizontal FOV (degrees)
+    lockAngle      bool  - hard-snap (no smoothing) = aimbot mode
+    offsetX        float - crosshair X offset (pixels)
+    offsetY        float - crosshair Y offset (pixels)
+    cancelOnFire   bool  - disable while fire key is held
+
+  Example config (D3D9 template default):
+    AimAssistConfig cfg;
+    cfg.enabled = true;
+    cfg.useAimKey = true;
+    cfg.keyHoldMs = 250;          // 0.25s hold delay before activating
+    cfg.sensitivity = 0.3f;
+    cfg.minFov = 15.f;            // only assist when target within 15 deg
+    cfg.maxFov = 165.f;
+    cfg.lockAngle = false;        // false = smooth assist
+    cfg.offsetX = 0.f; cfg.offsetY = 0.f;
+    cfg.cancelOnFire = true;
+    g_aimAssist.SetConfig(cfg);
+
+================================================================================
+
+  USAGE IN TEMPLATE (D3D9 example)
+================================================================================
+    #include "aim_assist.hpp"
+
+    AimAssist g_aimAssist;
+
+    // In Present hook, after game render:
+    g_aimAssist.Update(screenPos.x, screenPos.y, g_hasEnemy, dt);
+    g_aimAssist.ClampToScreen(screenW, screenH);
+
+    if (g_aimAssist.IsActive()) {
+        float cx, cy;
+        g_aimAssist.GetCrosshairPos(cx, cy);
+        // draw crosshair at (cx, cy) via pThis->DrawPrimitiveUP(...)
+    }
+
+  OpenGL template:
+    Same as D3D9, but call Update() from wglSwapBuffers hook.
+    Crosshair is drawn via glBegin/glEnd or custom GL calls.
+
+================================================================================
+
+  STEALTH DESIGN NOTES
+================================================================================
+  - Crosshair drawn via game's own device (no GDI GetDC, no extra windows).
+  - Present called first, then overlay rendered on top.
+  - Render state (ZENABLE, ALPHABLEND, SRC/DEST BLEND) saved and restored.
+  - Frame timing uses std::chrono::steady_clock (sub-ms, portable).
+  - No enemy data stored across frames -- only one frame held at a time.
+  - MinHook included as template dependency, but trampoline is a placeholder
+    -- swap for your preferred method (pattern scan, etc.).
+
+================================================================================
+
+  SUGGESTED FURTHER FEATURES
+================================================================================
+  1. Target FOV from world projection (optional)
+     - Pass the enemy's actual horizontal FOV from your projection math.
+  2. Per-target priority (e.g. closest, highest health, most dangerous).
+  3. Crosshair color/length config (from menu UI, not hardcoded).
+  4. Aimbot lock-on cooldown / lock-stick angle.
+  5. Save/load config JSON (game_config.json) for persist across sessions.
+  6. Voice command toggle (say "aim assist on/off").
+  7. Config presets (e.g. "custom", "competitive", "aggressive").
+
+================================================================================
